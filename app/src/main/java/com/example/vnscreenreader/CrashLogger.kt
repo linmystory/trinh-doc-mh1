@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import com.example.vnscreenreader.core.CrashLogStore
 import com.example.vnscreenreader.core.DeviceStorage
+import com.example.vnscreenreader.core.Diag
+import com.example.vnscreenreader.core.DiagFormat
 import com.example.vnscreenreader.core.SettingsRepository
 import com.example.vnscreenreader.core.StoragePolicy
 import java.io.File
@@ -32,6 +34,12 @@ object CrashLogger {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
+                // Cả nhật ký chẩn đoán cũng ghi dòng này (ngay, trên luồng đang sập): người dùng chỉ cần chép MỘT nhật ký là thấy lỗi nào làm tiến trình chết.
+                Diag.logNow("CRASH") { "thread=${thread.name} ${DiagFormat.exception(error)}" }
+            } catch (ignored: Throwable) {
+                // như dưới
+            }
+            try {
                 if (enabled()) store?.recordFatal(header, thread.name, error)
             } catch (ignored: Throwable) {
                 // Ghi nhật ký hỏng thì thôi: tuyệt đối không được che mất lỗi gốc.
@@ -50,6 +58,8 @@ object CrashLogger {
     /** Ghi một lỗi đã bắt được (ứng dụng vẫn chạy). Lặp lại liên tục sẽ bị gộp/giới hạn. */
     fun recordNonFatal(tag: String, error: Throwable) {
         try {
+            // Dòng ERROR trong nhật ký chẩn đoán: lớp lỗi, thông điệp và vài khung ngăn xếp đầu (xem [DiagFormat.exception]).
+            Diag.log("ERROR") { "$tag: ${DiagFormat.exception(error)}" }
             if (enabled()) store?.recordNonFatal(header, tag, error)
         } catch (ignored: Throwable) {
             // như trên

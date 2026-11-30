@@ -81,6 +81,9 @@ object DeviceStorage {
     /** Thư mục `files` ở bộ nhớ bảo vệ theo thiết bị (nhật ký). */
     fun filesDir(base: Context): File = context(base).filesDir
 
+    /** Tệp nhật ký chẩn đoán: luôn ở bộ nhớ bảo vệ theo thiết bị nên cùng MỘT tệp trước và sau khi mở khóa. */
+    fun diagFile(base: Context): File = File(filesDir(base), StoragePolicy.DIAG_FILE)
+
     /**
      * Chuyển cài đặt và nhật ký giữa hai bộ nhớ khi nâng cấp (xem mô tả của lớp). Máy chưa mở khóa thì không làm gì (bộ nhớ thường đang khóa); sẽ
      * làm khi mở khóa. Không bao giờ ném lỗi: chuyển hỏng thì dữ liệu ở lại chỗ cũ và ứng dụng chạy với mặc định, hơn là sập lúc khởi động.

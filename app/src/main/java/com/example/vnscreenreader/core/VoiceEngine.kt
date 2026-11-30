@@ -161,6 +161,7 @@ class VoiceEngine(
         // Callback của TextToSpeech có thể chạy đồng bộ khi lỗi → luôn chuyển qua handler để `tts` đã được gán.
         val listener = TextToSpeech.OnInitListener { status -> mainHandler.post { onInitResult(gen, status) } }
         val pkg = synchronized(lock) { enginePackage }
+        Diag.log("TTS") { "connect gen=$gen engine=${pkg.ifEmpty { "default" }} unlocked=${DeviceStorage.isUnlocked(appContext)}" }
         val engine = if (pkg.isEmpty()) TextToSpeech(appContext, listener) else TextToSpeech(appContext, listener, pkg)
         val (stale, replaced) = synchronized(lock) {
             if (closed || gen != generation) {
@@ -189,6 +190,7 @@ class VoiceEngine(
         }
         configure(engine)
         val standInNow = standInNow(engine)
+        Diag.log("TTS") { "ready gen=$gen standIn=$standInNow unlocked=${DeviceStorage.isUnlocked(appContext)}" }
         val queued = synchronized(lock) {
             if (closed || gen != generation) return
             ready = true
@@ -216,6 +218,7 @@ class VoiceEngine(
         // Máy chưa mở khóa mà engine người dùng chọn chưa gắn được (engine bên thứ ba thường không chạy trước khi mở khóa): người dùng cần nghe
         // trình đọc ngay ở màn hình nhập mã nên rơi NGAY về engine mặc định, im lặng; [onUserUnlocked] nối lại engine đã chọn.
         val unlocked = DeviceStorage.isUnlocked(appContext)
+        Diag.log("TTS") { "init failed status=$status unlocked=$unlocked engine=${synchronized(lock) { enginePackage }.ifEmpty { "default" }}" }
         val standInAtOnce = synchronized(lock) {
             if (closed) return
             if (TtsUnlockPolicy.fallBackAtOnce(unlocked, enginePackage)) {

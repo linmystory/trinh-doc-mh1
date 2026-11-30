@@ -72,6 +72,19 @@ class ClickTargetPolicyTest {
         assertFalse(ClickTargetPolicy.shouldTapFallback(false, false))
     }
 
+    @Test fun tapFallbackAlsoForAKeyAnywhere_butNeverForANonKeyOutsideWebAndLockScreen() {
+        // Phím bàn phím tự vẽ (Gboard) đổi cờ "bấm được" khi đang chạm: ACTION_CLICK thất bại thì chạm thật vào giữa CHÍNH phím đó (chỉ gõ đúng ký tự của nó).
+        assertTrue(ClickTargetPolicy.shouldTapFallback(insideWeb = false, isWebRootItself = false, keyguardShowing = false, isKey = true))
+        assertTrue(ClickTargetPolicy.shouldTapFallback(insideWeb = false, isWebRootItself = false, keyguardShowing = true, isKey = true))
+        // Không phải phím, không web, không màn hình khóa: vẫn KHÔNG chạm giả (như trước).
+        assertFalse(ClickTargetPolicy.shouldTapFallback(insideWeb = false, isWebRootItself = false, keyguardShowing = false, isKey = false))
+        // Luật của web giữ nguyên, kể cả khi cờ phím bật.
+        assertFalse(ClickTargetPolicy.shouldTapFallback(insideWeb = true, isWebRootItself = true, keyguardShowing = false, isKey = true))
+        assertTrue(ClickTargetPolicy.shouldTapFallback(insideWeb = true, isWebRootItself = false, keyguardShowing = false, isKey = false))
+        // Gọi kiểu cũ (không nói gì về phím) cho kết quả cũ.
+        assertFalse(ClickTargetPolicy.shouldTapFallback(false, false, false))
+    }
+
     @Test fun neverClicksTheNeighbourOfAKeyOrOnTheLockScreen() {
         assertTrue(ClickTargetPolicy.mayClickNearby(isKey = false, keyguardShowing = false)) // ô tích cạnh dòng chữ: như trước
         assertFalse(ClickTargetPolicy.mayClickNearby(isKey = true, keyguardShowing = false)) // phím chữ/số: bên cạnh là phím khác

@@ -333,7 +333,7 @@ class FocusNavigator(
     /**
      * Kích hoạt phần tử đang chọn. Thứ tự: ACTION_CLICK lên nút bấm được gần nhất (kể cả nút chỉ khai báo hành động
      * nhấn, như thẻ liên kết trong WebView) → nhấn con bấm được → nhấn điều khiển cạnh dòng chữ (KHÔNG với phím và ở màn hình khóa:
-     * [ClickTargetPolicy.mayClickNearby]) → giả lập chạm giữa phần tử (trong nội dung web và ở màn hình khóa:
+     * [ClickTargetPolicy.mayClickNearby]) → giả lập chạm giữa phần tử (trong nội dung web, ở màn hình khóa và với mọi phím bàn phím:
      * [ClickTargetPolicy.shouldTapFallback]). Câu báo lỗi do [ActionDispatcher] đọc theo kết quả trả về. Mỗi lần kích hoạt ghi một dòng nhật ký chẩn đoán
      * (chỉ siêu dữ liệu: kết quả, gói, lớp, cờ), để biết vì sao một phím không nhấn được.
      */
@@ -364,7 +364,7 @@ class FocusNavigator(
             return loggedActivation(ActivateOutcome.CLICKED_NEARBY, node, "nearby")
         }
         val insideWeb = clicker.isInsideWeb(node)
-        if (ClickTargetPolicy.shouldTapFallback(insideWeb, clicker.isWebRoot(node), keyguard) && clicker.tapCenter(node)) {
+        if (ClickTargetPolicy.shouldTapFallback(insideWeb, clicker.isWebRoot(node), keyguard, key) && clicker.tapCenter(node)) {
             feedback.onActivated()
             invalidateCache()
             return loggedActivation(ActivateOutcome.TAPPED, node, "tapFallback web=$insideWeb keyguard=$keyguard key=$key")

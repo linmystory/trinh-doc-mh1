@@ -49,7 +49,6 @@ import com.example.vnscreenreader.core.SettingsRepository
 import com.example.vnscreenreader.core.SpeechEngine
 import com.example.vnscreenreader.core.SpeechFormats
 import com.example.vnscreenreader.core.SpeechShield
-import com.example.vnscreenreader.core.StoragePolicy
 import com.example.vnscreenreader.gesture.GestureAction
 import com.example.vnscreenreader.gesture.GestureAnalyzer
 import com.example.vnscreenreader.gesture.GestureMappingStore
@@ -526,7 +525,7 @@ internal class ReaderSession(private val service: AccessibilityService) {
      */
     fun start() {
         // Nhật ký ở bộ nhớ bảo vệ theo thiết bị: ghi được cả khi dịch vụ khởi động lúc máy chưa mở khóa (xem [DeviceStorage]).
-        guardMain("khởi tạo nhật ký") { Diag.init(java.io.File(DeviceStorage.filesDir(service), StoragePolicy.DIAG_FILE)) }
+        guardMain("khởi tạo nhật ký") { Diag.init(DeviceStorage.diagFile(service)) }
         Diag.log("START") {
             "app ${appVersionText()} Android ${android.os.Build.VERSION.SDK_INT} ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} " +
                 "unlocked=${DeviceStorage.isUnlocked(service)}"

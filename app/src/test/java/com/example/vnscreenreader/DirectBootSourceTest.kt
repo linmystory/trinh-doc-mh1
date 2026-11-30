@@ -307,7 +307,13 @@ class DirectBootSourceTest {
         // Không có phiên thì không ai đọc và không ai nhấn thay người dùng, mà hệ thống vẫn giữ chế độ khám phá bằng chạm: phải tắt cờ đó.
         val body = Regex("""private fun openSession\(\) \{.*?\n    }\n""", RegexOption.DOT_MATCHES_ALL).find(code!!)?.value
         assertTrue("không thấy openSession", body != null)
-        assertEquals("tắt cả khi dựng lẫn khi khởi động phiên thất bại", 2, Regex("""setTouchExploration\(false\)""").findAll(body!!).count())
+        // Cả hai kiểu thất bại (không dựng được, không khởi động được) đều đi qua sessionFailed, nơi tắt cờ khám phá bằng chạm rồi hẹn thử lại.
+        assertEquals("sessionFailed gọi cả khi dựng lẫn khi khởi động phiên thất bại", 2, Regex("""sessionFailed\(""").findAll(body!!).count())
+        assertFalse("openSession không tự tắt cờ: việc đó nằm ở sessionFailed", body.contains("setTouchExploration(false)"))
+        val failed = Regex("""private fun sessionFailed\(stage: String\) \{.*?\n    }\n""", RegexOption.DOT_MATCHES_ALL).find(code)?.value
+        assertTrue("không thấy sessionFailed", failed != null)
+        assertEquals("sessionFailed tắt cờ đúng một lần", 1, Regex("""setTouchExploration\(false\)""").findAll(failed!!).count())
+        assertTrue("tắt cờ TRƯỚC khi hẹn thử lại", failed.indexOf("setTouchExploration(false)") < failed.indexOf("postDelayed("))
         assertEquals("thành công thì bật lại đúng một lần", 1, Regex("""setTouchExploration\(true\)""").findAll(body).count())
         assertTrue("bật lại chỉ SAU khi start() chạy xong", body.indexOf("created.start()") in 0 until body.indexOf("setTouchExploration(true)"))
         // Số học cờ nằm ở lõi thuần có kiểm thử, không viết tay trong dịch vụ.
@@ -367,8 +373,103 @@ class DirectBootSourceTest {
         assertTrue(Regex("""ClickTargetPolicy\.mayClickNearby\(key, keyguard\) && activateNearby\(node\)""").containsMatchIn(body))
         assertEquals("activateNearby chỉ được gọi ở đúng một chỗ trong activate()", 1, Regex("""activateNearby\(""").findAll(body).count())
         // Cú chạm dự phòng biết màn hình khóa.
-        assertTrue(Regex("""shouldTapFallback\(insideWeb, clicker\.isWebRoot\(node\), keyguard\)""").containsMatchIn(body))
+        // và biết đó là phím: chạm thật vào giữa CHÍNH phím chỉ gõ đúng ký tự của nó.
+        assertTrue(Regex("""shouldTapFallback\(insideWeb, clicker\.isWebRoot\(node\), keyguard, key\)""").containsMatchIn(body))
         // Mỗi kết quả đều ghi nhật ký chẩn đoán, không có lối ra nào lọt khỏi nhật ký.
         assertFalse("mọi return phải đi qua loggedActivation", Regex("""return ActivateOutcome\.""").containsMatchIn(body))
+    }
+
+    // ---- Nhật ký từ giây đầu của tiến trình và tự thử lại phiên đọc ----
+
+    private fun source(name: String): String? = sources().entries.firstOrNull { fileName(it.key) == name }?.value
+
+    @Test
+    fun theProcessLeavesBootMarksBeforeAnythingElseCanFail() {
+        val app = source("VnApplication.kt")
+        val service = source("ScreenReaderService.kt")
+        val receiver = source("BootSignalReceiver.kt")
+        assumeTrue(app != null && service != null && receiver != null)
+        // Sau khởi động lại nhật ký chỉ có START lúc đã mở khóa nên không biết giai đoạn còn khóa: các mốc phải ghi trước bước đầu tiên có thể hỏng.
+        val mark = app!!.indexOf("BootTrace.mark(this, \"APP\")")
+        assertTrue("VnApplication không còn ghi mốc APP", mark >= 0)
+        assertTrue("mốc APP phải TRƯỚC bước chuyển dữ liệu (bước đầu tiên có thể hỏng)", mark < app.indexOf("DeviceStorage.migrate(this)"))
+        assertTrue("mốc APP ready ở cuối onCreate", app.indexOf("\"ready\"") > app.indexOf("Texts.provider = ResourceTexts(this)"))
+        assertTrue(service!!.contains("BootTrace.mark(this, \"SERVICE\") { \"created\" }"))
+        assertTrue(service.contains("BootTrace.mark(this, \"SERVICE\") { \"connected\" }"))
+        assertTrue("mốc connected phải TRƯỚC openSession()", service.indexOf("\"connected\"") < service.indexOf("        openSession()\n        watchUnlock()"))
+        // Tin LOCKED_BOOT_COMPLETED cho biết tiến trình có dậy lúc còn khóa, kể cả khi dịch vụ trợ năng không được gắn.
+        val at = receiver!!.indexOf("BootTrace.mark(context, \"BOOT\")")
+        assertTrue("BootSignalReceiver không còn ghi mốc BOOT", at >= 0)
+        assertTrue("ghi mốc trước khi báo người nghe", at < receiver.indexOf("lockedBootCompleted.arrive()"))
+    }
+
+    @Test
+    fun theLogFileIsAttachedFromTheDeviceProtectedFolderEverywhere() {
+        // Một tệp duy nhất ở bộ nhớ bảo vệ theo thiết bị: cùng tệp trước và sau khi mở khóa, nên dòng ghi lúc khóa không "mất" sau khi mở khóa.
+        val trace = source("BootTrace.kt")
+        val session = source("ReaderSession.kt")
+        assumeTrue(trace != null && session != null)
+        assertTrue(trace!!.contains("Diag.init(DeviceStorage.diagFile(app))"))
+        val switchAt = trace.indexOf("Diag.enabled = SettingsRepository(app).diagnosticsEnabled")
+        // Phải có dòng này (nếu không, so sánh vị trí dưới đây đúng một cách vô nghĩa vì indexOf trả -1): người dùng tắt nhật ký thì không được ghi gì.
+        assertTrue("BootTrace không còn áp công tắc nhật ký chẩn đoán của người dùng", switchAt >= 0)
+        assertTrue("công tắc nhật ký của người dùng được áp TRƯỚC dòng đầu tiên", switchAt < trace.indexOf("Diag.init("))
+        assertTrue(session!!.contains("Diag.init(DeviceStorage.diagFile(service))"))
+        assertFalse("không tự ghép đường dẫn nhật ký ở nơi khác", session.contains("StoragePolicy.DIAG_FILE"))
+        val storage = source("DeviceStorage.kt")
+        assertTrue(storage!!.contains("fun diagFile(base: Context): File = File(filesDir(base), StoragePolicy.DIAG_FILE)"))
+        // BootTrace không bao giờ ném lỗi: đây là mã chạy đầu tiên của tiến trình.
+        assertTrue(trace.contains("catch (e: RuntimeException)"))
+        assertTrue(trace.contains("catch (e: LinkageError)"))
+    }
+
+    @Test
+    fun aFailedSessionIsRetriedOnASchedule() {
+        val code = source("ScreenReaderService.kt")
+        assumeTrue(code != null)
+        val failed = Regex("""private fun sessionFailed\(stage: String\) \{.*?\n    }\n""", RegexOption.DOT_MATCHES_ALL).find(code!!)?.value
+        assertTrue("không thấy sessionFailed", failed != null)
+        // Lịch nằm ở lõi thuần có kiểm thử, không viết tay trong dịch vụ; hết lượt thì thôi (chờ mở khóa), không lặp mãi.
+        assertTrue(failed!!.contains("SessionRetryPolicy.delayBefore("))
+        assertTrue(failed.contains("if (delay == null) return"))
+        assertTrue(failed.contains("retryHandler.postDelayed(retryOpen, delay)"))
+        assertTrue("đếm lượt", failed.contains("retryAttempt = attempt + 1"))
+        assertFalse("không viết tay độ trễ trong dịch vụ", Regex("""postDelayed\(retryOpen, \d""").containsMatchIn(code))
+        // Lượt thử lại đi qua guarded (một lỗi ở đây không được làm sập tiến trình) và gọi lại đúng openSession.
+        assertTrue(code.contains("""private val retryOpen = Runnable { guarded("thử dựng lại phiên đọc") { openSession() } }"""))
+        // Thành công thì đặt lại bộ đếm (lần sau hỏng lại bắt đầu từ lượt nhanh).
+        val open = Regex("""private fun openSession\(\) \{.*?\n    }\n""", RegexOption.DOT_MATCHES_ALL).find(code)?.value
+        assertTrue(open != null && open.contains("retryAttempt = 0"))
+        // Hẹn giờ bị hủy ở mọi chỗ nó hết nghĩa: chính openSession (không để hai lượt chồng nhau), khi mở khóa, khi ngắt kết nối và khi hủy dịch vụ.
+        assertEquals(4, Regex("""retryHandler\.removeCallbacks\(retryOpen\)""").findAll(code).count())
+        for (anchor in listOf("private fun openSession() {", "private fun handleUnlocked() {", "override fun onUnbind(", "override fun onDestroy() {")) {
+            val from = code.indexOf(anchor)
+            assertTrue("không thấy $anchor", from >= 0)
+            val end = code.indexOf("\n    }\n", from)
+            assertTrue("$anchor phải hủy hẹn giờ thử lại", code.substring(from, end).contains("retryHandler.removeCallbacks(retryOpen)"))
+        }
+    }
+
+    @Test
+    fun errorsReachTheDiagnosticLogAndNotOnlyTheErrorLog() {
+        val crash = source("CrashLogger.kt")
+        assumeTrue(crash != null)
+        // Người dùng chỉ chép MỘT nhật ký (chẩn đoán) mà vẫn thấy lỗi nào làm phiên đọc chết lúc máy còn khóa.
+        assertTrue(crash!!.contains("Diag.log(\"ERROR\") { \"\$tag: \${DiagFormat.exception(error)}\" }"))
+        // Lỗi sập: ghi NGAY (luồng nền không kịp chạy) và TRƯỚC khi chuyển cho bộ xử lý cũ, vì hệ thống sẽ giết tiến trình ngay sau đó.
+        val crashLine = crash.indexOf("Diag.logNow(\"CRASH\")")
+        assertTrue("không thấy dòng CRASH", crashLine >= 0)
+        assertTrue(crashLine < crash.indexOf("previous?.uncaughtException"))
+    }
+
+    @Test
+    fun noApplicationWideDirectBootFlagSoWeDoNotRunProvidersAndInitializersWhileLocked() {
+        // Cờ ở thẻ application làm MỌI thành phần (cả provider khởi tạo của thư viện, vốn đụng bộ nhớ thường) chạy lúc máy còn khóa: dễ sập.
+        // Bài onlyTheReaderServiceAndTheBootReceiverRunBeforeUnlock đã giữ đúng hai thành phần; bài này giữ riêng thẻ application.
+        val text = manifest()
+        assumeTrue(text != null)
+        val application = Regex("""<application\b[^>]*>""").find(text!!)?.value
+        assertTrue("không thấy thẻ application", application != null)
+        assertFalse(application!!.contains("directBootAware"))
     }
 }

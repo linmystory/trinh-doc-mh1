@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.example.vnscreenreader.core.BootTrace
 import com.example.vnscreenreader.core.LockedBootSignal
 
 /** Chốt dùng chung trong tiến trình giữa [BootSignalReceiver] (tin của hệ thống) và [ReaderSession] (nơi dùng tin). */
@@ -18,11 +19,14 @@ internal object BootSignal {
  *
  * Khai báo `directBootAware` (nếu không hệ thống chỉ gửi tin này SAU khi mở khóa, tức là quá muộn) và `exported="false"` (tin của hệ thống vẫn tới; ứng
  * dụng khác không giả mạo được). Cần quyền `RECEIVE_BOOT_COMPLETED` (loại thường, không hỏi người dùng). Chạy trên luồng chính và phải xong ngay:
- * chỉ ghi nhớ tin và báo người nghe, không đụng bộ nhớ nào (bộ nhớ thường còn khóa).
+ * chỉ ghi nhớ tin, ghi một mốc nhật ký (bộ nhớ bảo vệ theo thiết bị, ghi nền) và báo người nghe, không đụng bộ nhớ thường (còn khóa).
+ *
+ * Mốc BOOT trong nhật ký chẩn đoán cho biết tiến trình của ứng dụng có dậy lúc máy còn khóa hay không, kể cả khi dịch vụ trợ năng không được gắn.
  */
 class BootSignalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (intent?.action != Intent.ACTION_LOCKED_BOOT_COMPLETED) return
+        BootTrace.mark(context, "BOOT") { "locked boot completed received" }
         BootSignal.lockedBootCompleted.arrive()
     }
 }

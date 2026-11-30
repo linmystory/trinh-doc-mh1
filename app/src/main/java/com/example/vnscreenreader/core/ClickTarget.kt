@@ -52,9 +52,11 @@ object ClickTargetPolicy {
      * - Lúc màn hình khóa đang hiện ([keyguardShowing], gồm cả màn hình nhập mã sau khi khởi động): nút do hệ thống vẽ (bàn phím số) có thể từ chối
      *   ACTION_CLICK (hệ thống tạm tắt cờ "bấm được" của phím khi ngón tay đang chạm, để nhập bằng cách nhấc tay) nhưng vẫn nhận cú chạm thật;
      *   không nhấn được ở đó nghĩa là người dùng không mở khóa được máy.
+     * - Với một phím bàn phím ([isKey]) ở bất cứ đâu: bàn phím tự vẽ phím (Gboard) cũng đổi cờ "bấm được" trong lúc chạm. Chạm thật vào giữa CHÍNH phím đó chỉ
+     *   gõ đúng ký tự của nó (khác với "nhấn bên cạnh", vốn có thể gõ nhầm phím khác), nên an toàn hơn là báo "không nhấn được" và bắt người dùng gõ lại.
      */
-    fun shouldTapFallback(insideWeb: Boolean, isWebRootItself: Boolean, keyguardShowing: Boolean = false): Boolean =
-        if (insideWeb) !isWebRootItself else keyguardShowing
+    fun shouldTapFallback(insideWeb: Boolean, isWebRootItself: Boolean, keyguardShowing: Boolean = false, isKey: Boolean = false): Boolean =
+        if (insideWeb) !isWebRootItself else keyguardShowing || isKey
 
     /**
      * Có được nhấn "điều khiển bên cạnh" khi nhấn chính phần tử thất bại? KHÔNG với phím ([isKey]: phím bàn phím chữ/số) và KHÔNG lúc màn hình khóa

@@ -7,11 +7,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.example.vnscreenreader.CrashLogger
+import com.example.vnscreenreader.core.BootTrace
 import com.example.vnscreenreader.core.DeviceStorage
+import com.example.vnscreenreader.core.Diag
+import com.example.vnscreenreader.core.SessionRetryPolicy
 import com.example.vnscreenreader.core.TouchExplorationPolicy
 
 /**
@@ -30,6 +35,10 @@ import com.example.vnscreenreader.core.TouchExplorationPolicy
  * Chế độ an toàn: không dựng/khởi động được phiên thì không có ai đọc và ai nhấn thay người dùng, nhưng hệ thống vẫn giữ màn hình ở chế độ khám phá bằng chạm
  * (cờ khai trong accessibility_service_config.xml) nên không nhập nổi mã mở khóa. Khi đó tắt cờ này ([setTouchExploration]) để màn hình nhận chạm bình thường;
  * có phiên chạy được thì bật lại ([TouchExplorationPolicy]).
+ *
+ * Tự thử lại ([SessionRetryPolicy]): dựng/khởi động phiên thất bại thì thử lại sau 1, 2, 4... giây thay vì nằm chết tới khi có người mở khóa. Lúc máy vừa khởi
+ * động một số dịch vụ hệ thống chưa sẵn sàng và lỗi kiểu đó tự hết. Mọi mốc (tiến trình, dịch vụ, phiên, lỗi) được ghi vào nhật ký chẩn đoán ngay từ lúc máy còn
+ * khóa ([BootTrace]) để biết chính xác giai đoạn khởi động đã hỏng ở đâu.
  */
 class ScreenReaderService : AccessibilityService() {
 
@@ -38,21 +47,33 @@ class ScreenReaderService : AccessibilityService() {
     /** Bộ nhận tin "đã mở khóa"; chỉ tồn tại khi dịch vụ được gắn lúc máy chưa mở khóa. Chỉ dùng trên luồng chính. */
     private var unlockReceiver: BroadcastReceiver? = null
 
+    // Thử lại dựng phiên (luồng chính): số lần đã thử và việc hẹn giờ. Đặt về 0 khi phiên chạy được hoặc khi máy mở khóa.
+    private val retryHandler by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
+    private var retryAttempt = 0
+    private val retryOpen = Runnable { guarded("thử dựng lại phiên đọc") { openSession() } }
+
+    override fun onCreate() {
+        super.onCreate()
+        BootTrace.mark(this, "SERVICE") { "created" }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        BootTrace.mark(this, "SERVICE") { "connected" }
         openSession()
         watchUnlock()
     }
 
     /**
      * Tạo và khởi động phiên mới, đóng phiên cũ nếu còn. Chạy trên luồng chính.
-     * Không dựng hoặc không khởi động được thì vào chế độ an toàn (trả màn hình về chạm thường); thành công thì bật lại khám phá bằng chạm.
+     * Không dựng hoặc không khởi động được thì vào chế độ an toàn (trả màn hình về chạm thường) và hẹn thử lại ([sessionFailed]); thành công thì bật lại khám phá bằng chạm.
      */
     private fun openSession() {
+        retryHandler.removeCallbacks(retryOpen)
         closeSession()
         val created = guarded("tạo phiên đọc", null) { ReaderSession(this) }
         if (created == null) {
-            setTouchExploration(false)
+            sessionFailed("create")
             return
         }
         session = created
@@ -62,10 +83,26 @@ class ScreenReaderService : AccessibilityService() {
         }
         if (!started) {
             closeSession() // dọn phần đã đăng ký dở dang, không để rò bộ nhận/engine
-            setTouchExploration(false)
+            sessionFailed("start")
             return
         }
+        retryAttempt = 0
         setTouchExploration(true)
+        Diag.log("SESSION") { "ready unlocked=${DeviceStorage.isUnlocked(this)}" }
+    }
+
+    /** Phiên không dựng/khởi động được ở bước [stage]: trả màn hình về chạm thường (chế độ an toàn) rồi hẹn thử lại theo [SessionRetryPolicy] (còn lượt). */
+    private fun sessionFailed(stage: String) {
+        setTouchExploration(false)
+        val attempt = retryAttempt
+        val delay = SessionRetryPolicy.delayBefore(attempt)
+        Diag.log("SESSION") {
+            "failed stage=$stage attempt=$attempt unlocked=${DeviceStorage.isUnlocked(this)} " +
+                if (delay == null) "no retries left, wait for unlock" else "retry in ${delay}ms"
+        }
+        if (delay == null) return
+        retryAttempt = attempt + 1
+        retryHandler.postDelayed(retryOpen, delay)
     }
 
     /**
@@ -80,6 +117,7 @@ class ScreenReaderService : AccessibilityService() {
                 if (flags != info.flags) {
                     info.flags = flags
                     serviceInfo = info
+                    Diag.log("TOUCH") { "exploration=$enabled flags=0x${Integer.toHexString(flags)}" }
                 }
             }
         }
@@ -119,9 +157,12 @@ class ScreenReaderService : AccessibilityService() {
      */
     private fun handleUnlocked() {
         stopWatchingUnlock()
+        retryHandler.removeCallbacks(retryOpen) // openSession() hoặc phiên đang chạy lo từ đây; lượt thử lại lúc khóa hết ý nghĩa
+        retryAttempt = 0
         BootSignal.lockedBootCompleted.expire() // tin "khởi động xong, còn khóa" hết ý nghĩa: phiên dựng sau không bị báo oan
         val movedLegacy = guarded("chuyển dữ liệu sau khi mở khóa", false) { DeviceStorage.migrate(applicationContext) }
         val current = session
+        Diag.log("SERVICE") { "unlocked hasSession=${current != null} movedLegacy=$movedLegacy" }
         if (current == null || movedLegacy) {
             openSession()
             return
@@ -160,12 +201,16 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        Diag.log("SERVICE") { "unbind" }
+        retryHandler.removeCallbacks(retryOpen)
         stopWatchingUnlock()
         closeSession()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        Diag.log("SERVICE") { "destroy" }
+        retryHandler.removeCallbacks(retryOpen)
         stopWatchingUnlock()
         closeSession()
         super.onDestroy()
