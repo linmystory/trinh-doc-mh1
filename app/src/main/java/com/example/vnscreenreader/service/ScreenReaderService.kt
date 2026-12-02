@@ -9,10 +9,12 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.example.vnscreenreader.CrashLogger
+import com.example.vnscreenreader.core.AccessibilitySetting
 import com.example.vnscreenreader.core.BootTrace
 import com.example.vnscreenreader.core.DeviceStorage
 import com.example.vnscreenreader.core.Diag
@@ -201,7 +203,7 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        Diag.log("SERVICE") { "unbind" }
+        Diag.log("SERVICE") { "unbind ${lifecycleState()}" }
         retryHandler.removeCallbacks(retryOpen)
         stopWatchingUnlock()
         closeSession()
@@ -209,11 +211,25 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        Diag.log("SERVICE") { "destroy" }
+        Diag.log("SERVICE") { "destroy ${lifecycleState()}" }
         retryHandler.removeCallbacks(retryOpen)
         stopWatchingUnlock()
         closeSession()
         super.onDestroy()
+    }
+
+    /**
+     * Phần "trạng thái" của dòng nhật ký gỡ liên kết/hủy dịch vụ: máy đã mở khóa chưa, và dịch vụ còn nằm trong danh sách trợ năng ĐÃ BẬT hay không
+     * ([AccessibilitySetting]). enabled=yes: hệ thống gỡ dù người dùng chưa tắt (tiến trình bị dừng, cập nhật ứng dụng, lỗi); enabled=no: dịch vụ đã bị tắt
+     * (phím tắt âm lượng, cài đặt trợ năng). Không bao giờ ném lỗi; "unknown" khi không đọc được.
+     */
+    private fun lifecycleState(): String {
+        val unlocked = guarded("đọc trạng thái mở khóa", "unknown") { DeviceStorage.isUnlocked(this).toString() }
+        val enabled = guarded("đọc danh sách dịch vụ trợ năng đã bật", "unknown") {
+            val list = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            if (AccessibilitySetting.isEnabled(list, packageName, ScreenReaderService::class.java.name)) "yes" else "no"
+        }
+        return "unlocked=$unlocked enabled=$enabled"
     }
 
     private fun closeSession() {

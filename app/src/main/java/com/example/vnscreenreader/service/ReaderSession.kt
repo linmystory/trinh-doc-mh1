@@ -1028,6 +1028,8 @@ internal class ReaderSession(private val service: AccessibilityService) {
         if (callReceiverRegistered) unregisterCallReceiver()
         unregisterRecordingCallback()
         keyHandler.removeCallbacksAndMessages(null)
+        // Bỏ cú chạm giả lập đang dở và đóng vùng chạm xuyên (không để một vùng nhỏ mất khám phá bằng chạm sau khi phiên đã đóng).
+        navigator.close()
         if (screenReceiverRegistered) {
             try {
                 service.unregisterReceiver(screenReceiver)
@@ -1334,6 +1336,8 @@ internal class ReaderSession(private val service: AccessibilityService) {
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> handleSelectionChanged(event)
 
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                // Mốc cho dòng nhật ký "TAP … textChanged=": cú chạm giả lập vào phím có gõ ra ký tự không.
+                navigator.noteTextChange()
                 navigator.invalidateCache()
                 handleTextChanged(event)
             }

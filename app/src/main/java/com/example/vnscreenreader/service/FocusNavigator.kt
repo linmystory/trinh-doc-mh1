@@ -334,7 +334,8 @@ class FocusNavigator(
      * Kích hoạt phần tử đang chọn. Thứ tự: ACTION_CLICK lên nút bấm được gần nhất (kể cả nút chỉ khai báo hành động
      * nhấn, như thẻ liên kết trong WebView) → nhấn con bấm được → nhấn điều khiển cạnh dòng chữ (KHÔNG với phím và ở màn hình khóa:
      * [ClickTargetPolicy.mayClickNearby]) → giả lập chạm giữa phần tử (trong nội dung web, ở màn hình khóa và với mọi phím bàn phím:
-     * [ClickTargetPolicy.shouldTapFallback]). Câu báo lỗi do [ActionDispatcher] đọc theo kết quả trả về. Mỗi lần kích hoạt ghi một dòng nhật ký chẩn đoán
+     * [ClickTargetPolicy.shouldTapFallback]). Cú chạm giả lập đi qua một vùng chạm xuyên tạm thời để tới thẳng ứng dụng khi khám phá bằng chạm đang bật
+     * ([ClickResolver.tap]; dòng nhật ký ghi `tap=THROUGH`). Câu báo lỗi do [ActionDispatcher] đọc theo kết quả trả về. Mỗi lần kích hoạt ghi một dòng nhật ký chẩn đoán
      * (chỉ siêu dữ liệu: kết quả, gói, lớp, cờ), để biết vì sao một phím không nhấn được.
      */
     internal fun activate(): ActivateOutcome {
@@ -345,10 +346,13 @@ class FocusNavigator(
         }
         // Ứng dụng người dùng đã chọn "chạm thẳng": gửi cú chạm thật vào giữa phần tử trước (ACTION_CLICK không có tác dụng ở
         // một số ứng dụng tự vẽ giao diện); chạm không phát được thì rơi về cách thường bên dưới.
-        if (appStore.isRawTap(node.packageName?.toString()) && clicker.tapCenter(node)) {
-            feedback.onActivated()
-            invalidateCache()
-            return loggedActivation(ActivateOutcome.TAPPED, node, "rawTap")
+        if (appStore.isRawTap(node.packageName?.toString())) {
+            val delivery = clicker.tap(node)
+            if (delivery != TapDelivery.FAILED) {
+                feedback.onActivated()
+                invalidateCache()
+                return loggedActivation(ActivateOutcome.TAPPED, node, "rawTap tap=$delivery")
+            }
         }
         val candidates = clicker.candidates(node)
         if (candidates.any { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }) {
@@ -364,10 +368,13 @@ class FocusNavigator(
             return loggedActivation(ActivateOutcome.CLICKED_NEARBY, node, "nearby")
         }
         val insideWeb = clicker.isInsideWeb(node)
-        if (ClickTargetPolicy.shouldTapFallback(insideWeb, clicker.isWebRoot(node), keyguard, key) && clicker.tapCenter(node)) {
-            feedback.onActivated()
-            invalidateCache()
-            return loggedActivation(ActivateOutcome.TAPPED, node, "tapFallback web=$insideWeb keyguard=$keyguard key=$key")
+        if (ClickTargetPolicy.shouldTapFallback(insideWeb, clicker.isWebRoot(node), keyguard, key)) {
+            val delivery = clicker.tap(node)
+            if (delivery != TapDelivery.FAILED) {
+                feedback.onActivated()
+                invalidateCache()
+                return loggedActivation(ActivateOutcome.TAPPED, node, "tapFallback web=$insideWeb keyguard=$keyguard key=$key tap=$delivery")
+            }
         }
         val outcome = if (candidates.isEmpty()) ActivateOutcome.CANNOT_CLICK else ActivateOutcome.CLICK_FAILED
         return loggedActivation(outcome, node, "failed candidates=${candidates.size} web=$insideWeb keyguard=$keyguard key=$key")
@@ -383,6 +390,12 @@ class FocusNavigator(
 
     /** Màn hình khóa đang hiện? Cho nhật ký chẩn đoán của phiên đọc. */
     fun isKeyguardShowing(): Boolean = clicker.isKeyguardShowing()
+
+    /** Vừa có sự kiện đổi chữ của một ô nhập: mốc để dòng nhật ký "TAP" biết cú chạm giả lập có gõ ra ký tự không. Gọi từ luồng xử lý sự kiện. */
+    fun noteTextChange() = clicker.noteTextChange()
+
+    /** Phiên đọc đóng: bỏ việc chờ dở của cú chạm giả lập và đóng vùng chạm xuyên nếu còn mở. Gọi từ luồng chính; không ném lỗi. */
+    fun close() = clicker.close()
 
     /**
      * Nút đang chọn đã cũ: tìm lại phần tử theo vết (khớp mạnh: mã hoặc nhãn) trong cây hiện tại và chọn lại KHÔNG
