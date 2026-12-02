@@ -63,6 +63,20 @@ Từ bản 2.29.0 hai trình đơn có **hai trang riêng** trong ứng dụng (
   mục đầu tiên (không đọc tên và số mục trước); cử chỉ không dùng được trong trình đơn chỉ nhắc ngắn một lần.
 - Cài đặt **Đọc hướng dẫn thao tác** (Nội dung được đọc → Cách đọc phần tử, mặc định bật): tắt thì trình đơn chỉ đọc tên mục, không đọc vị trí, chữ "nhóm", tên nhóm khi vào và lời nhắc.
 
+## Workflow giải nén `unzip.yml` bản 2: tự xóa tệp dư trong kho (2/12/2026)
+
+Yêu cầu (2/12/2026): "xóa những tệp còn dư trong kho lưu trữ khi đã giải nén tệp mới, khỏi xóa tay".
+
+- **Tệp dư** = tệp git đang theo dõi nhưng zip mới không có. Lần đầu trên kho thật có đúng 9 tệp: `ui/GeneralSettingsScreen.kt`, 2 tệp trong `mipmap-anydpi-v26`, 6 tệp `tools/i18n/__pycache__/*.pyc`. Từ nay xóa tự động, không cần xóa tay như các ghi chú ở bản cũ.
+- **Cách cài:** `GITHUB_TOKEN` không sửa được `.github/`, và workflow luôn bỏ `.github` trong zip, nên `.github/workflows/unzip.yml` phải được **tải tay** vào kho (giống `build.yml`, `release.yml`). Thứ tự đúng: (1) tải `unzip.yml`; (2) tải zip đầy đủ lên gốc kho; (3) Actions > "Giải nén zip" > Run workflow. Hộp thoại Run workflow có **hai ô chọn** nghĩa là đã là bản mới.
+- **Hai ô khi chạy tay:** "Xóa tệp dư" (mặc định chọn; bỏ chọn = chạy như bản cũ, chỉ ghi đè) và "Cho phép xóa nhiều tệp" (mặc định không).
+- **Rào chắn** (nghi ngờ thì KHÔNG xóa, vẫn ghi đè như cũ): zip phải có `settings.gradle.kts` và `app/build.gradle.kts`; định xóa nhiều hơn max(10, 40% số tệp theo dõi) thì dừng (nếu đúng ý, tải lại zip và chọn ô "Cho phép xóa nhiều tệp"); `.github/` không bao giờ bị xóa hay thay; `.git` trong zip bị bỏ; mọi lỗi trước commit làm lượt chạy đỏ và không đẩy gì.
+- **Đọc kết quả ở tiêu đề commit:** `Giai nen du an (xoa N tep du)`, `Giai nen du an (khong xoa tep du: zip khong day du)`, `Giai nen du an (KHONG xoa N tep du: vuot gioi han an toan M)`; không có hậu tố nghĩa là không có tệp dư. Thân commit liệt kê tên (tối đa 40). Tệp đã xóa vẫn nằm trong lịch sử git, khôi phục được.
+- **Bảo mật:** giá trị hai ô đi qua biến môi trường (không chèn vào mã lệnh); không đi theo symlink, từ chối đường dẫn có `..`, tuyệt đối hoặc ngoài kho; tên tệp lạ (`::error::x`, xuống dòng, byte không phải UTF-8) được thoát nên không thành lệnh workflow; `concurrency` cho mỗi lúc một lượt chạy.
+- **Mã nguồn:** `tools/zipsync/` (xem `tools/zipsync/README.md`); `unzip.yml` được dựng từ đó, đừng sửa tay.
+- **Kiểm chứng:** 56 bài kiểm thử đơn vị + 33 bài giả lập chạy đúng đoạn lệnh trong `unzip.yml` trên kho git cục bộ (gồm bản sao kho thật + zip v68); actionlint, shellcheck, pyflakes sạch; kiểm đột biến 66/68 bị bắt (2 cái còn lại tương đương về hành vi). **Chưa chạy trên GitHub Actions thật** (giả lập không có `actions/checkout`, quyền của token, runner thật): nếu lượt chạy đầu đỏ, gửi nhật ký hoặc bỏ chọn ô "Xóa tệp dư".
+- **Làm được ở bản sau nhờ tính năng này:** xóa hẳn các tệp "chỉ có chú thích" còn sót (`core/GestureTestMode.kt`, `ui/GestureTestScreen.kt`).
+
 ## Bản 2.31.0: cú chạm giả lập đi qua "vùng chạm xuyên" để gõ được phím lúc khóa, nhật ký cho biết cú chạm có gõ ra ký tự không và vì sao dịch vụ bị gỡ
 
 Yêu cầu (30/11 và 1/12/2026): "Tiếp", sau khi gửi nhật ký chẩn đoán thứ ba (bản 2.30.0, sau khởi động lại, 14:39–14:43 ngày 30/11).

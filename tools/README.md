@@ -29,3 +29,7 @@ Sửa tên ở `names_curated.tsv` (ưu tiên) hoặc `names_vi_extra.txt` (`MÃ
 độ phủ và trùng tên. Không sửa tay hai tệp Kotlin được sinh. Cập nhật Unicode: thay `emoji-data.txt` và bổ sung tên cho
 emoji mới (trình sinh sẽ liệt kê những mã còn thiếu).
 
+
+## Giải nén zip có xóa tệp dư (`tools/zipsync/`)
+Mã nguồn và kiểm thử của `.github/workflows/unzip.yml` (workflow giải nén zip tải lên kho và xóa tệp dư). Tệp YAML được dựng từ đó,
+đừng sửa tay. Xem `tools/zipsync/README.md`.
